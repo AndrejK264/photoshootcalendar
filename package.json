@@ -1,0 +1,4 @@
+{"name":"shoot-planner","productName":"Shoot Planner","version":"1.0.0","description":"Photoshoot calendar and editing timer","author":"Andrej Konič","main":"main.js",
+"scripts":{"start":"electron .","dist":"electron-builder --win nsis --publish never"},
+"devDependencies":{"electron":"33.4.11","electron-builder":"25.1.8"},
+"build":{"appId":"si.andrejkonic.shootplanner","files":["main.js","preload.js","index.html"],"win":{"target":"nsis"},"nsis":{"createDesktopShortcut":"always"}}}

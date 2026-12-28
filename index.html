@@ -1,0 +1,101 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Shoot Planner</title>
+<style>
+:root{color-scheme:dark;--bg:#1b1d21;--panel:#24272d;--line:#343840;--text:#eceef0;--dim:#959ba5;--shoot:#f2b84b;--edit:#7aa7ff}
+*{box-sizing:border-box;margin:0}
+body{font:14px "Segoe UI Variable","Segoe UI",sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column}
+header{display:flex;gap:10px;align-items:center;padding:12px 16px}
+h1{font-weight:300;font-size:26px;min-width:220px}h2{font-weight:400;font-size:18px}h3{font-size:14px;margin:18px 0 8px}
+button,input,textarea,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--dim)}:focus-visible{outline:2px solid var(--edit)}
+.on{background:var(--edit);color:#10141c;border-color:var(--edit)}
+#now{margin-left:auto;display:flex;gap:8px;align-items:center}#clock{font-variant-numeric:tabular-nums;color:var(--edit);min-width:70px}
+main{flex:1;display:grid;grid-template-columns:1fr 340px;min-height:0}
+#cal{display:grid;grid-template-columns:repeat(7,1fr);grid-template-rows:24px;grid-auto-rows:1fr;gap:1px;background:var(--line);min-height:0}
+#cal>*{background:var(--bg);min-width:0;overflow:hidden;padding:4px 6px}
+.dow{color:var(--dim);font-size:12px}.day{cursor:pointer}.day.out{opacity:.35}.day.sel{background:var(--panel)}
+.today b{background:var(--text);color:var(--bg);border-radius:10px;padding:0 6px}
+.chip{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--shoot);padding-left:4px;margin-top:3px}
+.chip.e{border-color:var(--edit)}.chip.ok{color:var(--dim)}
+aside{overflow:auto;padding:14px;border-left:1px solid var(--line)}
+.card{border-top:1px solid var(--line);padding:12px 0}.card p{color:var(--dim);white-space:pre-wrap;margin:4px 0 8px}
+.row{display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap}.row input[type=number]{width:64px}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--shoot)}
+form{display:grid;gap:6px}
+.bar{position:relative;height:14px;background:var(--panel);border-radius:4px;margin:8px 0}.bar i{position:absolute;top:0;bottom:0;background:var(--edit);min-width:2px}
+.dim{color:var(--dim)}
+</style>
+<header><h1 id="title"></h1><button id="prev" aria-label="Previous month">‹</button><button id="today">Today</button><button id="next" aria-label="Next month">›</button>
+<div id="now"><span>Editing</span><select id="work"></select><span id="clock"></span><button id="pin">Keep on top</button></div></header>
+<main><div id="cal"></div><aside id="side"></aside></main>
+<script>
+const $=id=>document.getElementById(id);
+let db={shoots:[],logs:[],run:null};
+try{db=JSON.parse(localStorage.getItem('planner'))||db}catch(e){}
+const save=()=>localStorage.setItem('planner',JSON.stringify(db));
+const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=ms=>{const m=Math.floor(ms/6e4);return Math.floor(m/60)+'h '+m%60+'m'};
+const hm=t=>new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+const get=id=>db.shoots.find(s=>s.id===id);
+const logs=()=>db.run?[...db.logs,{id:db.run.id,a:db.run.a,b:Date.now()}]:db.logs;
+const editMs=id=>logs().filter(l=>l.id===id).reduce((t,l)=>t+l.b-l.a,0);
+function onDay(k){const a=new Date(k+'T00:00'),z=new Date(a);z.setDate(z.getDate()+1);
+  return logs().map(l=>({id:l.id,a:Math.max(l.a,+a),b:Math.min(l.b,+z),start:+a,len:z-a})).filter(l=>l.b>l.a)}
+// app closed or crashed while timing: count only up to the last heartbeat
+if(db.run){db.logs.push({id:db.run.id,a:db.run.a,b:db.run.seen});db.run=null;save()}
+function pause(){if(db.run){db.logs.push({id:db.run.id,a:db.run.a,b:Date.now()});db.run=null;save();draw()}}
+function start(id){pause();const s=get(id);if(s){s.edited=false;db.run={id,a:Date.now(),seen:Date.now()};save()}draw()}
+let sel=key(new Date()),month=new Date(),editing=null;month.setDate(1);
+function draw(){
+  $('title').textContent=month.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+  const d=new Date(month);d.setDate(1-(d.getDay()+6)%7);
+  let h=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div class="dow">${x}</div>`).join('');
+  for(let i=0;i<42;i++,d.setDate(d.getDate()+1)){const k=key(d),per={};onDay(k).forEach(l=>per[l.id]=(per[l.id]||0)+l.b-l.a);
+    h+=`<div tabindex="0" class="day${d.getMonth()!==month.getMonth()?' out':''}${k===sel?' sel':''}${k===key(new Date())?' today':''}" data-day="${k}"><b>${d.getDate()}</b>`
+    +db.shoots.filter(s=>s.date===k).map(s=>`<div class="chip${s.done&&s.edited?' ok':''}">${s.done?'✓ ':''}${esc(s.name)}</div>`).join('')
+    +Object.entries(per).map(([id,ms])=>`<div class="chip e">${fmt(ms)} ${esc(get(id)?.name||'')}</div>`).join('')+'</div>'}
+  $('cal').innerHTML=h;
+  $('work').innerHTML='<option value="">Paused</option>'+db.shoots.filter(s=>s.done&&(!s.edited||db.run?.id===s.id)).map(s=>`<option value="${s.id}">${esc(s.name)} (${s.date})</option>`).join('');
+  $('work').value=db.run?.id||'';tick();side();
+}
+function side(){
+  const day=onDay(sel).sort((a,b)=>a.a-b.a),list=db.shoots.filter(s=>s.date===sel).sort((a,b)=>a.time.localeCompare(b.time)),e=get(editing)||{name:'',time:'',desc:''};
+  const shot=list.filter(s=>s.done).reduce((t,s)=>t+s.mins*6e4,0),ed=day.reduce((t,l)=>t+l.b-l.a,0);
+  let h=`<h2>${new Date(sel+'T00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}</h2>
+  <p class="dim">Shooting ${fmt(shot)}, editing ${fmt(ed)}</p><div class="bar" title="Editing from 00:00 to 24:00">${day.map(l=>`<i style="left:${(l.a-l.start)/l.len*100}%;width:${(l.b-l.a)/l.len*100}%"></i>`).join('')}</div>`
+  +day.map(l=>`<div class="dim">${hm(l.a)}–${hm(l.b)} ${esc(get(l.id)?.name||'')} (${fmt(l.b-l.a)})</div>`).join('');
+  h+=list.map(s=>`<div class="card" data-id="${s.id}"><h2>${s.time} ${esc(s.name)}</h2><p>${esc(s.desc)}</p>
+  <div class="row"><label class="row"><input type="checkbox" data-f="done" ${s.done?'checked':''}> Photographed</label><input type="number" min="0" data-f="h" value="${Math.floor(s.mins/60)}" aria-label="Hours">h<input type="number" min="0" max="59" data-f="m" value="${s.mins%60}" aria-label="Minutes">min</div>
+  <label class="row"><input type="checkbox" data-f="edited" ${s.edited?'checked':''}> Editing done</label>
+  <div class="row"><button data-act="timer" class="${db.run?.id===s.id?'on':''}">${db.run?.id===s.id?'Pause editing':'Start editing'}</button><button data-act="edit">Change</button><button data-act="del">Delete</button></div>
+  <div class="dim">${s.done&&s.edited?'Finished. ':''}Total: shooting ${fmt(s.mins*6e4)}, editing ${fmt(editMs(s.id))}</div></div>`).join('');
+  h+=`<h3>${editing?'Change photoshoot':'Plan a photoshoot'}</h3><form id="f"><input name="name" placeholder="Project name" required value="${esc(e.name)}"><input name="time" type="time" value="${e.time}"><input name="date" type="date" required value="${sel}"><textarea name="desc" rows="3" placeholder="What you need to photograph">${esc(e.desc)}</textarea><button>${editing?'Save changes':'Add photoshoot'}</button></form>`;
+  const fin=db.shoots.filter(s=>s.done&&s.edited);
+  if(fin.length)h+='<h3>Finished projects</h3>'+fin.map(s=>`<p class="dim">${esc(s.name)}: shot ${fmt(s.mins*6e4)}, edited ${fmt(editMs(s.id))}</p>`).join('');
+  $('side').innerHTML=h;
+}
+function tick(){$('clock').textContent=db.run?new Date(Date.now()-db.run.a).toISOString().slice(11,19):''}
+let n=0;setInterval(()=>{if(!db.run)return;db.run.seen=Date.now();save();tick();
+  if(++n%60===0&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName))draw()},1000);
+const pick=el=>{const c=el.closest('[data-day]');if(c){sel=c.dataset.day;editing=null;draw()}};
+$('cal').onclick=e=>pick(e.target);$('cal').onkeydown=e=>{if(e.key==='Enter')pick(e.target)};
+$('side').onchange=e=>{const f=e.target.dataset.f;if(!f)return;const card=e.target.closest('[data-id]'),s=get(card.dataset.id);
+  if(f==='h'||f==='m')s.mins=Math.max(0,(+card.querySelector('[data-f=h]').value||0)*60+(+card.querySelector('[data-f=m]').value||0));
+  else{s[f]=e.target.checked;if(f==='edited'&&s.edited&&db.run?.id===s.id)pause()}
+  save();draw()};
+$('side').onclick=e=>{const a=e.target.dataset.act;if(!a)return;const id=e.target.closest('[data-id]').dataset.id;
+  if(a==='timer')db.run?.id===id?pause():start(id);
+  if(a==='edit'){editing=id;side();$('f').scrollIntoView()}
+  if(a==='del'){if(e.target.textContent!=='Click again to delete'){e.target.textContent='Click again to delete';return}
+    if(db.run?.id===id)db.run=null;db.shoots=db.shoots.filter(s=>s.id!==id);db.logs=db.logs.filter(l=>l.id!==id);editing=null;save();draw()}};
+$('side').onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));
+  if(editing)Object.assign(get(editing),v);else db.shoots.push({id:crypto.randomUUID(),mins:0,done:false,edited:false,...v});
+  editing=null;sel=v.date;month=new Date(v.date+'T00:00');month.setDate(1);save();draw()};
+$('work').onchange=e=>e.target.value?start(e.target.value):pause();
+$('prev').onclick=()=>{month.setMonth(month.getMonth()-1);draw()};
+$('next').onclick=()=>{month.setMonth(month.getMonth()+1);draw()};
+$('today').onclick=()=>{sel=key(new Date());month=new Date();month.setDate(1);draw()};
+$('pin').onclick=async()=>$('pin').classList.toggle('on',await window.desk?.pin());
+addEventListener('beforeunload',pause);
+draw();
+</script></html>
